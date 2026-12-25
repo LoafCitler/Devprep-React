@@ -10112,24 +10112,39 @@ body.dark-mode .dp-select-option.selected { background: #27272a; color: #ffffff;
 
 @media (max-width: 1120px) {
   .dash-shell.has-right-sidebar .dash-body-wrap {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
   }
 
   .dash-shell.has-right-sidebar .dash-panels-col {
     height: auto;
+    flex: 0 0 auto;
     overflow: visible;
   }
 
   .dash-shell.has-right-sidebar .dash-panel.active-dash-panel {
+    height: auto;
+    flex: 0 0 auto;
     overflow: visible;
   }
 
   .dash-shell.has-right-sidebar .dash-right-col {
     height: auto;
+    flex: 0 0 auto;
+    justify-content: flex-start;
     overflow: visible;
     border-left: none;
     border-top: 1px solid #cbd5e1;
+  }
+
+  .dash-shell.has-right-sidebar .dash-right-col .dash-widget {
+    flex: 0 0 auto;
+    justify-content: flex-start;
   }
 
   body.dark-mode .dash-shell.has-right-sidebar .dash-right-col {
@@ -11648,6 +11663,137 @@ body:not(.dark-mode) .stat-ico.green {
   .lf-visual-card {
     max-width: 100%;
     overflow-x: hidden;
+  }
+
+  /* On smartphones, use the right status sidebar as the sole main Dashboard Home content */
+  .dash-topbar {
+    position: relative;
+  }
+
+  .dash-shell.has-right-sidebar .dash-panels-col {
+    display: none;
+  }
+
+  .dash-shell.has-right-sidebar .dash-right-col {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    flex: 0 0 auto;
+    border-top: none;
+    border-left: none;
+    background: transparent;
+    padding: 12px 12px 28px;
+    gap: 12px;
+  }
+
+  .dash-shell.has-right-sidebar .dash-right-col .dash-widget {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    width: 100%;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 15px 14px;
+    gap: 10px;
+  }
+
+  body.dark-mode .dash-shell.has-right-sidebar .dash-right-col .dash-widget {
+    background: #111114;
+    border-color: #27272a;
+  }
+
+  .dash-shell.has-right-sidebar .dash-right-col .dash-widget:not(:last-child)::after {
+    display: none;
+  }
+
+  .dash-shell.has-right-sidebar .dw-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dash-shell.has-right-sidebar .streak-pill,
+  .dash-shell.has-right-sidebar .dash-view-all,
+  .dash-shell.has-right-sidebar .dl-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .dash-shell.has-right-sidebar .dw-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .dash-shell.has-right-sidebar .dw-stat {
+    min-width: 0;
+    padding: 11px 10px;
+  }
+
+  .dash-shell.has-right-sidebar .dl-row {
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .dash-shell.has-right-sidebar .dl-row > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .dash-shell.has-right-sidebar .dl-row strong {
+    overflow-wrap: anywhere;
+  }
+
+  .dash-shell.has-right-sidebar .mentor-widget-compact .mentor-chat-log {
+    max-height: 240px;
+    min-height: 96px;
+    overflow-y: auto;
+  }
+
+  .dash-shell.has-right-sidebar .mentor-widget-compact .mentor-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dash-shell.has-right-sidebar .mentor-widget-compact .mentor-input-row {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .dash-shell.has-right-sidebar .mentor-widget-compact .mentor-input-row input {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  /* Ensure non-dashboard subpages scroll cleanly on mobile */
+  .dash-shell:not(.has-right-sidebar) .dash-body-wrap {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .dash-shell:not(.has-right-sidebar) .dash-panels-col {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    overflow: hidden;
+  }
+
+  .dash-shell:not(.has-right-sidebar) .dash-panel.active-dash-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 340px) {
+  .dash-shell.has-right-sidebar .dw-stats-grid {
+    grid-template-columns: 1fr;
   }
 }
 
