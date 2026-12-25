@@ -1,0 +1,21 @@
+{
+  "name": "devprep",
+  "version": "2.0.0",
+  "private": true,
+  "description": "DevPrep full-stack student developer platform (Vercel + Neon PostgreSQL ready)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build": "node --check server.js && node --check db.js && node --check db-postgres.js && node --check interview-service.js && node --check api/index.js && node --check app.js && node --check arena-problems.js && node --check interview-app.js && node --check scripts/export-sqlite-to-postgres.js",
+    "db:export:postgres": "node scripts/export-sqlite-to-postgres.js",
+    "db:init:postgres": "node -e \"require('./db-postgres').initSchema().then(()=>{console.log('Neon schema ready');process.exit(0);}).catch(e=>{console.error(e);process.exit(1);})\""
+  },
+  "dependencies": {
+    "@neon/config": "^1.19.0",
+    "@neon/env": "^2.1.32",
+    "pg": "^8.13.1"
+  }
+}

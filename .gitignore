@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Environment variables (keep template tracked)
+.env
+.env.*
+!.env.example
+
+# Platform & CLI local state
+.neon
+.vercel/
+
+# Local databases & data dumps
+devprep.db
+devprep.db-shm
+devprep.db-wal
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+neon-data-import.sql
+
+# User uploads
+uploads/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local reference docs
+DevPrep_Project_Backend_Guide.pdf
