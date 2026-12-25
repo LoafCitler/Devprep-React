@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "build": "node --check server.js && node --check db.js && node --check db-postgres.js && node --check interview-service.js && node --check api/index.js && node --check client.js && node --check arena-problems.js && node --check opportunities-data.js && node --check interview-app.js && node --check scripts/export-sqlite-to-postgres.js",
+    "build": "node --check server.js && node --check db.js && node --check db-postgres.js && node --check interview-service.js && node --check api/index.js && node --check client.js && node --check arena-problems.js && node --check opportunities-data.js && node --check interview-app.js && node --check scripts/export-sqlite-to-postgres.js && node scripts/build-public.js",
     "db:export:postgres": "node scripts/export-sqlite-to-postgres.js",
     "db:init:postgres": "node -e \"require('./db-postgres').initSchema().then(()=>{console.log('Neon schema ready');process.exit(0);}).catch(e=>{console.error(e);process.exit(1);})\""
   },

@@ -9,6 +9,7 @@ node_modules/
 # Platform & CLI local state
 .neon
 .vercel/
+public/
 
 # Local databases & data dumps
 devprep.db
