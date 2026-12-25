@@ -2,7 +2,7 @@
 
 ## 1. What Was Prepared
 
-- **SPA reload persistence**: [app.js](app.js) maps all views to URL routes (`/dashboard`, `/skillpath`, `/coding-arena/*`, `/opportunities`, `/teamforge`, `/progress`, `/saved`, `/notifications`, `/settings`, `/profile`, `/login`) and remembers active inner tabs (TeamForge tab, Opportunities tab, Coding Arena Problems/Tracker mode) so reloading keeps you on the same page.
+- **SPA reload persistence**: [client.js](client.js) maps all views to URL routes (`/dashboard`, `/skillpath`, `/coding-arena/*`, `/opportunities`, `/teamforge`, `/progress`, `/saved`, `/notifications`, `/settings`, `/profile`, `/login`) and remembers active inner tabs (TeamForge tab, Opportunities tab, Coding Arena Problems/Tracker mode) so reloading keeps you on the same page.
 - **Vercel config**: [vercel.json](vercel.json) rewrites SPA routes to `/index.html` and forwards `/api/*` to [api/index.js](api/index.js).
 - **Serverless export**: [server.js](server.js) exports `server` and only calls `server.listen()` when run directly (`require.main === module`).
 - **Neon PostgreSQL files**:

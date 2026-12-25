@@ -1612,6 +1612,17 @@ async function exchangeGithubCode({ code, cfg, redirectUri }) {
 }
 
 async function handleRequest(req, res) {
+  if (req.url && req.url.includes("__path=")) {
+    const qIdx = req.url.indexOf("?");
+    const p = new URLSearchParams(req.url.slice(qIdx + 1));
+    const matched = p.get("__path");
+    if (matched) {
+      p.delete("__path");
+      const clean = matched.startsWith("/") ? matched : `/api/${matched}`;
+      const rest = p.toString();
+      req.url = rest ? `${clean}?${rest}` : clean;
+    }
+  }
   const urlPath = (req.url || "/").split("?")[0];
 
   if (urlPath === "/api/health" && req.method === "GET") {
