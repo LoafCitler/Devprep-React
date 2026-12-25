@@ -39,7 +39,7 @@ Add these under **Project Settings → Environment Variables**:
 
 The backend dual-mode PostgreSQL port is complete. Remaining steps to go live:
 1. Run `npm install` locally only if you want to test against Neon from your machine (Vercel installs `pg` automatically during build).
-2. Review untracked files (decide whether to keep or exclude `DevPrep_Project_Backend_Guide.pdf`) and verify `.env`, `devprep.db*`, `neon-data-import.sql`, and `uploads/` stay gitignored.
+2. Verify `.env`, `.neon`, `devprep.db*`, `neon-data-import.sql`, `uploads/`, and `DevPrep_Project_Backend_Guide.pdf` stay gitignored (all are configured in `.gitignore`).
 3. Commit and push your changes to GitHub (`origin`).
 4. Import the GitHub repo in Vercel, add the Environment Variables above, and deploy.
 5. Verify `/api/health`, login/signup, TeamForge recommendations & invites, and dashboard analytics against your live Neon database.

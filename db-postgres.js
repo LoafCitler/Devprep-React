@@ -50,6 +50,11 @@ const SERIAL_INSERT_TABLES = new Set([
   "playground_versions",
 ]);
 
+function getSslConfig(connectionString) {
+  const isLocal = /localhost|127\.0\.0\.1/.test(connectionString);
+  return isLocal ? false : { rejectUnauthorized: true };
+}
+
 function getPool() {
   if (pool) return pool;
   const connectionString = process.env.DATABASE_URL;
@@ -59,11 +64,10 @@ function getPool() {
     );
   }
   const { Pool } = require("pg");
-  const isLocal = /localhost|127\.0\.0\.1/.test(connectionString);
   pool = new Pool({
     connectionString,
     max: Number(process.env.PG_POOL_MAX || 5),
-    ssl: isLocal ? false : { rejectUnauthorized: false },
+    ssl: getSslConfig(connectionString),
   });
   return pool;
 }
@@ -147,10 +151,9 @@ async function initSchema() {
     );
   }
   const { Client } = require("pg");
-  const isLocal = /localhost|127\.0\.0\.1/.test(directUrl);
   const client = new Client({
     connectionString: directUrl,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
+    ssl: getSslConfig(directUrl),
   });
   await client.connect();
   try {
