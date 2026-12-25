@@ -1609,12 +1609,22 @@ async function exchangeGithubCode({ code, cfg, redirectUri }) {
   };
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const urlPath = (req.url || "/").split("?")[0];
 
   if (urlPath === "/api/health" && req.method === "GET") {
     const hasGemini = Boolean(loadEnvValue("GEMINI_API_KEY"));
-    sendJson(res, 200, { ok: true, service: "devprep", port: PORT, geminiConfigured: hasGemini });
+    const hasDatabaseUrl = Boolean(
+      process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NEON_DATABASE_URL
+    );
+    sendJson(res, 200, {
+      ok: true,
+      service: "devprep",
+      port: PORT,
+      geminiConfigured: hasGemini,
+      dbMode: db.isPostgres ? "postgres" : "sqlite",
+      databaseConfigured: db.isPostgres ? hasDatabaseUrl : true,
+    });
     return;
   }
 
@@ -3858,7 +3868,23 @@ const server = http.createServer(async (req, res) => {
       res.end(data);
     });
   });
-});
+}
+
+async function safeHandleRequest(req, res) {
+  try {
+    await handleRequest(req, res);
+  } catch (err) {
+    console.error("[DevPrep] Unhandled request error:", err);
+    if (!res.headersSent) {
+      sendJson(res, 500, { ok: false, error: err?.message || "Internal server error" });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
+}
+
+const server = http.createServer(safeHandleRequest);
+server.handleRequest = safeHandleRequest;
 
 if (require.main === module) {
   server.listen(PORT, "127.0.0.1", () => {

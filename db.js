@@ -1,8 +1,9 @@
 const path = require("path");
 const crypto = require("crypto");
-const { createPgCompatDb, loadEnvFiles } = require("./db-postgres");
+const { createPgCompatDb, getDatabaseUrl, loadEnvFiles } = require("./db-postgres");
 loadEnvFiles();
-const USE_POSTGRES = Boolean(process.env.DATABASE_URL);
+// Never attempt to open a local SQLite file on Vercel's read-only serverless filesystem.
+const USE_POSTGRES = Boolean(getDatabaseUrl()) || Boolean(process.env.VERCEL);
 let db;
 
 if (USE_POSTGRES) {

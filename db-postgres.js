@@ -50,6 +50,15 @@ const SERIAL_INSERT_TABLES = new Set([
   "playground_versions",
 ]);
 
+function getDatabaseUrl({ direct = false } = {}) {
+  const pooled =
+    process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NEON_DATABASE_URL || "";
+  if (direct) {
+    return process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || pooled;
+  }
+  return pooled;
+}
+
 function getSslConfig(connectionString) {
   const isLocal = /localhost|127\.0\.0\.1/.test(connectionString);
   return isLocal ? false : { rejectUnauthorized: true };
@@ -57,7 +66,7 @@ function getSslConfig(connectionString) {
 
 function getPool() {
   if (pool) return pool;
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = getDatabaseUrl();
   if (!connectionString) {
     throw new Error(
       "DATABASE_URL is not configured. Add your Neon PostgreSQL connection string in .env or Vercel Environment Variables."
@@ -142,9 +151,12 @@ async function exec(rawSql) {
 async function initSchema() {
   loadEnvFiles();
   const sqlPath = path.join(__dirname, "schema.postgres.sql");
+  if (!fs.existsSync(sqlPath)) {
+    throw new Error(`PostgreSQL schema file not found at ${sqlPath}`);
+  }
   const sql = fs.readFileSync(sqlPath, "utf8");
   // Prefer direct (unpooled) connection for DDL/migrations per Neon best practices.
-  const directUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+  const directUrl = getDatabaseUrl({ direct: true });
   if (!directUrl) {
     throw new Error(
       "DATABASE_URL_UNPOOLED / DATABASE_URL is not configured. Add your Neon PostgreSQL connection string in .env or Vercel Environment Variables."
@@ -246,6 +258,7 @@ async function closePool() {
 
 module.exports = {
   loadEnvFiles,
+  getDatabaseUrl,
   getPool,
   query,
   exec,
