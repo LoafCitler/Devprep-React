@@ -9,6 +9,46 @@ try {
   console.error("[DevPrep] Failed to initialize server:", err);
 }
 
+function normalizeVercelApiUrl(req) {
+  const rawUrl = req.url || "/";
+  const qIdx = rawUrl.indexOf("?");
+  const pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+  const search = qIdx === -1 ? "" : rawUrl.slice(qIdx + 1);
+  const params = new URLSearchParams(search);
+  const matched = params.get("__path");
+  params.delete("__path");
+  const rest = params.toString();
+
+  // Case 1: Vercel preserved the original /api/<route> path.
+  if (pathname.startsWith("/api/") && pathname !== "/api/index.js" && pathname !== "/api/index") {
+    return rest ? `${pathname}?${rest}` : pathname;
+  }
+
+  // Case 2: Rewrite passed the original path in ?__path=...
+  if (matched) {
+    const cleanPath = matched.startsWith("/") ? matched : `/api/${matched}`;
+    return rest ? `${cleanPath}?${rest}` : cleanPath;
+  }
+
+  // Case 3: Fall back to Vercel forwarding headers.
+  const headerPath =
+    req.headers?.["x-vercel-original-path"] ||
+    req.headers?.["x-invoke-path"] ||
+    req.headers?.["x-matched-path"] ||
+    "";
+  if (
+    typeof headerPath === "string" &&
+    headerPath.startsWith("/api/") &&
+    headerPath !== "/api/index.js" &&
+    headerPath !== "/api/index"
+  ) {
+    const cleanHeaderPath = headerPath.split("?")[0];
+    return rest ? `${cleanHeaderPath}?${rest}` : cleanHeaderPath;
+  }
+
+  return rest ? `${pathname}?${rest}` : pathname;
+}
+
 module.exports = async (req, res) => {
   if (loadError) {
     res.statusCode = 500;
@@ -22,6 +62,8 @@ module.exports = async (req, res) => {
     );
     return;
   }
+
+  req.url = normalizeVercelApiUrl(req);
 
   try {
     if (typeof server.handleRequest === "function") {

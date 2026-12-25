@@ -1187,10 +1187,12 @@ async function syncAuthorizedLeetCodeContests(force = false) {
   return contestSyncState;
 }
 
-const contestRefreshTimer = setInterval(() => {
-  syncAuthorizedLeetCodeContests(true).catch(() => {});
-}, 4 * 60 * 60 * 1000);
-if (typeof contestRefreshTimer.unref === "function") contestRefreshTimer.unref();
+if (!process.env.VERCEL) {
+  const contestRefreshTimer = setInterval(() => {
+    syncAuthorizedLeetCodeContests(true).catch(() => {});
+  }, 4 * 60 * 60 * 1000);
+  if (typeof contestRefreshTimer.unref === "function") contestRefreshTimer.unref();
+}
 
 // ==================== ISOLATED CODE EXECUTION ENGINE (JUDGE0 / WANDBOX) ====================
 const JUDGE0_LANG_IDS = {
@@ -3762,6 +3764,8 @@ async function handleRequest(req, res) {
   }
 
   const BLOCKED_FILES = new Set([
+    "/api/index.js",
+    "/api/index",
     "/server.js",
     "/db.js",
     "/db-postgres.js",
