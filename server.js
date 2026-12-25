@@ -401,15 +401,49 @@ async function buildBootstrapPayload(userRow) {
   const uid = userRow.id;
   const user = serializeUser(userRow);
 
-  const starRows = await db.prepare("SELECT problem_id FROM arena_stars WHERE user_id = ?").all(uid);
+  const [
+    starRows,
+    subRows,
+    noteRows,
+    customProbRows,
+    customOppRows,
+    oppRows,
+    tfRows,
+    appliedRows,
+    contestsBundle,
+    playgroundData,
+    interviewDashboard,
+    activityAnalytics,
+    notifRows,
+    spRow,
+    teamInvites,
+  ] = await Promise.all([
+    db.prepare("SELECT problem_id FROM arena_stars WHERE user_id = ?").all(uid),
+    db.prepare(
+      `SELECT problem_id, language, verdict, accepted, runtime_ms, created_at
+       FROM arena_submissions WHERE user_id = ? ORDER BY id DESC LIMIT 200`
+    ).all(uid),
+    db.prepare("SELECT problem_id, note FROM arena_notes WHERE user_id = ?").all(uid),
+    db.prepare("SELECT * FROM custom_problems WHERE user_id = ? ORDER BY created_at DESC, rowid DESC").all(uid),
+    db.prepare("SELECT * FROM custom_opportunities ORDER BY created_at DESC, rowid DESC").all(),
+    db.prepare("SELECT opp_key FROM saved_opportunities WHERE user_id = ?").all(uid),
+    db.prepare("SELECT * FROM teamforge_listings ORDER BY created_at DESC, rowid DESC").all(),
+    db.prepare(
+      `SELECT listing_id FROM teamforge_requests
+       WHERE applicant_user_id = ? AND COALESCE(status, 'pending') IN ('pending', 'accepted')`
+    ).all(uid),
+    getUserContestBundle(uid),
+    getUserPlaygroundBundle(uid),
+    getUserInterviewDashboard(uid),
+    getUserActivityAnalytics(uid),
+    db.prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 30").all(uid),
+    db.prepare("SELECT * FROM skillpath_roadmaps WHERE user_id = ?").get(uid),
+    getUserTeamForgeInvites(uid),
+  ]);
+
   const stars = {};
   for (const r of starRows) stars[r.problem_id] = true;
 
-  const subRows = await db.prepare(
-      `SELECT problem_id, language, verdict, accepted, runtime_ms, created_at
-       FROM arena_submissions WHERE user_id = ? ORDER BY id DESC LIMIT 200`
-    )
-    .all(uid);
   const submissions = {};
   const solvedIds = [];
   const solvedSet = new Set();
@@ -428,12 +462,9 @@ async function buildBootstrapPayload(userRow) {
     }
   }
 
-  const noteRows = await db.prepare("SELECT problem_id, note FROM arena_notes WHERE user_id = ?").all(uid);
   const arenaNotes = {};
   for (const r of noteRows) arenaNotes[String(r.problem_id)] = r.note;
 
-  const customProbRows = await db.prepare("SELECT * FROM custom_problems WHERE user_id = ? ORDER BY created_at DESC, rowid DESC")
-    .all(uid);
   const trackedQuestions = customProbRows.map((p) => ({
     id: p.id,
     title: p.title,
@@ -446,8 +477,6 @@ async function buildBootstrapPayload(userRow) {
     createdAt: p.created_at,
   }));
 
-  const customOppRows = await db.prepare("SELECT * FROM custom_opportunities ORDER BY created_at DESC, rowid DESC")
-    .all();
   const customOpportunities = customOppRows.map((o) => ({
     id: o.id,
     kind: o.kind,
@@ -473,29 +502,14 @@ async function buildBootstrapPayload(userRow) {
     isMine: o.user_id === uid,
   }));
 
-  const oppRows = await db.prepare("SELECT opp_key FROM saved_opportunities WHERE user_id = ?").all(uid);
   const savedOpps = {};
   for (const r of oppRows) savedOpps[r.opp_key] = true;
 
-  const tfRows = await db.prepare("SELECT * FROM teamforge_listings ORDER BY created_at DESC, rowid DESC")
-    .all();
   const teamforge = await Promise.all(tfRows.map((r) => serializeTeamListing(r, uid)));
 
-  const appliedRows = await db.prepare(
-      `SELECT listing_id FROM teamforge_requests
-       WHERE applicant_user_id = ? AND COALESCE(status, 'pending') IN ('pending', 'accepted')`
-    )
-    .all(uid);
   const appliedMap = {};
   for (const r of appliedRows) appliedMap[r.listing_id] = true;
 
-  const contestsBundle = await getUserContestBundle(uid);
-  const playgroundData = await getUserPlaygroundBundle(uid);
-  const interviewDashboard = await getUserInterviewDashboard(uid);
-  const activityAnalytics = await getUserActivityAnalytics(uid);
-
-  const notifRows = await db.prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 30")
-    .all(uid);
   const notifications = notifRows.map((n) => ({
     id: n.id,
     type: n.type,
@@ -506,7 +520,6 @@ async function buildBootstrapPayload(userRow) {
     unread: Boolean(n.unread),
   }));
 
-  const spRow = await db.prepare("SELECT * FROM skillpath_roadmaps WHERE user_id = ?").get(uid);
   const skillpath = spRow
     ? {
         hasGenerated: Boolean(spRow.has_generated),
@@ -516,8 +529,6 @@ async function buildBootstrapPayload(userRow) {
         modules: safeParseJson(spRow.modules_json, []),
       }
     : null;
-
-  const teamInvites = await getUserTeamForgeInvites(uid);
 
   return {
     user,
@@ -1437,7 +1448,17 @@ async function executePlaygroundCodeIsolated({ language, code, stdin }) {
 
 // ==================== GOOGLE & GITHUB OAUTH 2.0 HELPERS ====================
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
-const oauthStateStore = new Map();
+const EPHEMERAL_OAUTH_FALLBACK = crypto.randomBytes(32).toString("hex");
+
+function getOAuthStateSecret() {
+  const seed =
+    loadEnvValue("OAUTH_STATE_SECRET") ||
+    loadEnvValue("GOOGLE_CLIENT_SECRET") ||
+    loadEnvValue("GITHUB_CLIENT_SECRET") ||
+    loadEnvValue("DATABASE_URL") ||
+    EPHEMERAL_OAUTH_FALLBACK;
+  return crypto.createHash("sha256").update(`devprep-oauth-state:${seed}`).digest();
+}
 
 function getRequestOrigin(req) {
   const customBase = loadEnvValue("APP_BASE_URL") || loadEnvValue("OAUTH_BASE_URL");
@@ -1484,29 +1505,49 @@ function redirectResponse(res, location) {
 }
 
 function createOAuthState(provider, nextView, redirectUri) {
-  const now = Date.now();
-  for (const [k, v] of oauthStateStore.entries()) {
-    if (now - v.createdAt > OAUTH_STATE_TTL_MS) oauthStateStore.delete(k);
-  }
-  const state = crypto.randomBytes(24).toString("hex");
-  oauthStateStore.set(state, {
-    provider,
-    next: sanitizeOAuthNext(nextView),
-    redirectUri,
-    createdAt: now,
-  });
-  return state;
+  // Stateless HMAC-signed state works across Vercel serverless containers & cold starts.
+  const payload = {
+    p: provider,
+    n: sanitizeOAuthNext(nextView),
+    r: redirectUri,
+    t: Date.now(),
+    x: crypto.randomBytes(12).toString("hex"),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", getOAuthStateSecret()).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
 }
 
 function consumeOAuthState(state, expectedProvider) {
-  const key = String(state || "").trim();
-  if (!key) return null;
-  const entry = oauthStateStore.get(key);
-  oauthStateStore.delete(key);
-  if (!entry) return null;
-  if (entry.provider !== expectedProvider) return null;
-  if (Date.now() - entry.createdAt > OAUTH_STATE_TTL_MS) return null;
-  return entry;
+  const raw = String(state || "").trim();
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const encoded = raw.slice(0, dotIdx);
+  const sig = raw.slice(dotIdx + 1);
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto.createHmac("sha256", getOAuthStateSecret()).update(encoded).digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch (_) {
+    return null;
+  }
+  if (!payload || payload.p !== expectedProvider) return null;
+  if (!Number.isFinite(payload.t) || Date.now() - payload.t > OAUTH_STATE_TTL_MS || payload.t > Date.now() + 60000) {
+    return null;
+  }
+  return {
+    provider: payload.p,
+    next: sanitizeOAuthNext(payload.n),
+    redirectUri: String(payload.r || ""),
+  };
 }
 
 async function exchangeGoogleCode({ code, cfg, redirectUri }) {

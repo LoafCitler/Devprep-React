@@ -1070,36 +1070,38 @@ async function getReportPayload(userId, sessionId) {
 }
 
 async function getUserInterviewDashboard(userId) {
-  const prog = await getOrInitProgress(userId);
-  const completedRows = await db
-    .prepare(
-      `SELECT s.*, c.job_role, c.interview_type, c.difficulty, c.duration_minutes, c.company_id
-       FROM interview_sessions s
-       JOIN interview_configs c ON c.id = s.config_id
-       WHERE s.user_id = ?
-       ORDER BY s.started_at DESC`
-    )
-    .all(userId);
+  const [prog, completedRows, resumeRows, planRow] = await Promise.all([
+    getOrInitProgress(userId),
+    db
+      .prepare(
+        `SELECT s.*, c.job_role, c.interview_type, c.difficulty, c.duration_minutes, c.company_id
+         FROM interview_sessions s
+         JOIN interview_configs c ON c.id = s.config_id
+         WHERE s.user_id = ?
+         ORDER BY s.started_at DESC`
+      )
+      .all(userId),
+    db
+      .prepare("SELECT id, file_name, file_size, parsed_json, created_at FROM resume_documents WHERE user_id = ? ORDER BY created_at DESC")
+      .all(userId),
+    db
+      .prepare("SELECT * FROM preparation_plans WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1")
+      .get(userId),
+  ]);
 
   const completedOnly = completedRows.filter((r) => r.status === "completed");
   const scores = completedOnly.map((r) => Number(r.overall_score)).filter((v) => Number.isFinite(v));
   const avgScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
   const bestScore = scores.length ? Math.max(...scores) : null;
 
-  const resumes = (await db
-    .prepare("SELECT id, file_name, file_size, parsed_json, created_at FROM resume_documents WHERE user_id = ? ORDER BY created_at DESC")
-    .all(userId))
-    .map((r) => ({
-      id: r.id,
-      fileName: r.file_name,
-      fileSize: r.file_size,
-      parsed: safeParseJson(r.parsed_json, {}),
-      createdAt: r.created_at,
-    }));
+  const resumes = resumeRows.map((r) => ({
+    id: r.id,
+    fileName: r.file_name,
+    fileSize: r.file_size,
+    parsed: safeParseJson(r.parsed_json, {}),
+    createdAt: r.created_at,
+  }));
 
-  const planRow = await db
-    .prepare("SELECT * FROM preparation_plans WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1")
-    .get(userId);
   const prepPlan = planRow
     ? {
         id: planRow.id,

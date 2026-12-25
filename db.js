@@ -597,7 +597,13 @@ const BIWEEKLY_ANCHOR_NUM = 146;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const BIWEEK_MS = 14 * 24 * 60 * 60 * 1000;
 
-async function ensureOfficialLeetCodeSchedule(nowMs = Date.now()) {
+let lastScheduleSyncAt = 0;
+const SCHEDULE_SYNC_TTL_MS = 10 * 60 * 1000;
+
+async function ensureOfficialLeetCodeSchedule(nowMs = Date.now(), force = false) {
+  if (!force && lastScheduleSyncAt && nowMs - lastScheduleSyncAt < SCHEDULE_SYNC_TTL_MS) {
+    return;
+  }
   const upsert = db.prepare(`
     INSERT INTO contests (id, name, platform, contest_type, start_time_ms, duration_minutes, official_url, source)
     VALUES (?, ?, 'LeetCode', ?, ?, 90, ?, 'Official Schedule')
@@ -607,18 +613,21 @@ async function ensureOfficialLeetCodeSchedule(nowMs = Date.now()) {
     WHERE contests.source = 'Official Schedule'
   `);
 
+  const ops = [];
   const curWeeklyIdx = Math.floor((nowMs - WEEKLY_ANCHOR_MS) / WEEK_MS);
   for (let offset = -6; offset <= 4; offset++) {
     const idx = curWeeklyIdx + offset;
     const num = WEEKLY_ANCHOR_NUM + idx;
     if (num < 1) continue;
     const startMs = WEEKLY_ANCHOR_MS + idx * WEEK_MS;
-    await upsert.run(
-      `lc-weekly-${num}`,
-      `Weekly Contest ${num}`,
-      "Weekly",
-      startMs,
-      `https://leetcode.com/contest/weekly-contest-${num}/`
+    ops.push(
+      upsert.run(
+        `lc-weekly-${num}`,
+        `Weekly Contest ${num}`,
+        "Weekly",
+        startMs,
+        `https://leetcode.com/contest/weekly-contest-${num}/`
+      )
     );
   }
 
@@ -628,14 +637,19 @@ async function ensureOfficialLeetCodeSchedule(nowMs = Date.now()) {
     const num = BIWEEKLY_ANCHOR_NUM + idx;
     if (num < 1) continue;
     const startMs = BIWEEKLY_ANCHOR_MS + idx * BIWEEK_MS;
-    await upsert.run(
-      `lc-biweekly-${num}`,
-      `Biweekly Contest ${num}`,
-      "Biweekly",
-      startMs,
-      `https://leetcode.com/contest/biweekly-contest-${num}/`
+    ops.push(
+      upsert.run(
+        `lc-biweekly-${num}`,
+        `Biweekly Contest ${num}`,
+        "Biweekly",
+        startMs,
+        `https://leetcode.com/contest/biweekly-contest-${num}/`
+      )
     );
   }
+
+  await Promise.all(ops);
+  lastScheduleSyncAt = nowMs;
 }
 
 function getContestStatus(row, nowMs = Date.now()) {
@@ -674,12 +688,16 @@ function serializeContest(row, trackingRow = null, hasResult = false, nowMs = Da
   };
 }
 
-async function syncContestNotificationsForUser(userId, nowMs = Date.now()) {
+async function syncContestNotificationsForUser(userId, nowMs = Date.now(), prefetched = null) {
   if (!userId) return;
-  const rows = await db.prepare("SELECT * FROM contests ORDER BY start_time_ms ASC").all();
-  const trackRows = await db.prepare("SELECT * FROM user_contest_tracking WHERE user_id = ?").all(userId);
+  const [rows, trackRows, resultRows] = prefetched
+    ? prefetched
+    : await Promise.all([
+        db.prepare("SELECT * FROM contests ORDER BY start_time_ms ASC").all(),
+        db.prepare("SELECT * FROM user_contest_tracking WHERE user_id = ?").all(userId),
+        db.prepare("SELECT contest_id, contest_name FROM user_contest_results WHERE user_id = ?").all(userId),
+      ]);
   const trackMap = new Map(trackRows.map((t) => [t.contest_id, t]));
-  const resultRows = await db.prepare("SELECT contest_id, contest_name FROM user_contest_results WHERE user_id = ?").all(userId);
   const resIds = new Set(resultRows.map((r) => r.contest_id).filter(Boolean));
   const resNames = new Set(resultRows.map((r) => String(r.contest_name || "").toLowerCase()));
 
@@ -687,16 +705,19 @@ async function syncContestNotificationsForUser(userId, nowMs = Date.now()) {
     INSERT OR IGNORE INTO notifications (id, user_id, type, title, desc, time_label, nav, unread)
     VALUES (?, ?, 'contest', ?, ?, ?, 'arena-contests', 1)
   `);
+  const notifOps = [];
 
   const nextUpcoming = rows.find((r) => getContestStatus(r, nowMs) === "upcoming");
   if (nextUpcoming && nextUpcoming.start_time_ms - nowMs <= 72 * 3600 * 1000) {
     const hrs = Math.max(1, Math.round((nextUpcoming.start_time_ms - nowMs) / 3600000));
-    await insertNotif.run(
-      `c-up-${userId}-${nextUpcoming.id}`,
-      userId,
-      `Upcoming Contest Reminder: ${nextUpcoming.name}`,
-      `Starts in ~${hrs}h on LeetCode (${nextUpcoming.duration_minutes} mins). View details or register on Coding Arena -> Contests.`,
-      "Contest Alert"
+    notifOps.push(
+      insertNotif.run(
+        `c-up-${userId}-${nextUpcoming.id}`,
+        userId,
+        `Upcoming Contest Reminder: ${nextUpcoming.name}`,
+        `Starts in ~${hrs}h on LeetCode (${nextUpcoming.duration_minutes} mins). View details or register on Coding Arena -> Contests.`,
+        "Contest Alert"
+      )
     );
   }
 
@@ -705,74 +726,81 @@ async function syncContestNotificationsForUser(userId, nowMs = Date.now()) {
     if (!c) continue;
     const st = getContestStatus(c, nowMs);
     if (st === "live" || (st === "upcoming" && c.start_time_ms - nowMs <= 2 * 3600 * 1000)) {
-      await insertNotif.run(
-        `c-soon-${userId}-${c.id}`,
-        userId,
-        `Contest Starting Soon: ${c.name}`,
-        st === "live"
-          ? `${c.name} is LIVE right now on LeetCode! Click to open official contest link.`
-          : `Your joined contest ${c.name} starts in under 2 hours.`,
-        "Starting Soon"
+      notifOps.push(
+        insertNotif.run(
+          `c-soon-${userId}-${c.id}`,
+          userId,
+          `Contest Starting Soon: ${c.name}`,
+          st === "live"
+            ? `${c.name} is LIVE right now on LeetCode! Click to open official contest link.`
+            : `Your joined contest ${c.name} starts in under 2 hours.`,
+          "Starting Soon"
+        )
       );
     } else if (st === "past") {
       const submitted = resIds.has(c.id) || resNames.has(c.name.toLowerCase());
       if (!submitted && tr.join_clicked) {
-        await insertNotif.run(
-          `c-res-${userId}-${c.id}`,
-          userId,
-          `Contest Result Submission Reminder: ${c.name}`,
-          `You joined ${c.name}. Submit your Rank, Score & Problems Solved to track your rating progress.`,
-          "Submit Result"
+        notifOps.push(
+          insertNotif.run(
+            `c-res-${userId}-${c.id}`,
+            userId,
+            `Contest Result Submission Reminder: ${c.name}`,
+            `You joined ${c.name}. Submit your Rank, Score & Problems Solved to track your rating progress.`,
+            "Submit Result"
+          )
         );
       }
     }
   }
+  if (notifOps.length) await Promise.all(notifOps);
 }
 
 async function getUserContestBundle(userId = null, nowMs = Date.now()) {
   await ensureOfficialLeetCodeSchedule(nowMs);
-  if (userId) await syncContestNotificationsForUser(userId, nowMs);
 
-  const contestRows = await db.prepare("SELECT * FROM contests ORDER BY start_time_ms DESC").all();
-  let trackMap = new Map();
-  let results = [];
-  let ratingHistory = [];
+  let contestRows = [];
+  let trackRows = [];
+  let rawResults = [];
+  let rawRatingHistory = [];
 
   if (userId) {
-    const trRows = await db.prepare("SELECT * FROM user_contest_tracking WHERE user_id = ?").all(userId);
-    trackMap = new Map(trRows.map((t) => [t.contest_id, t]));
-
-    results = (await db
-      .prepare("SELECT * FROM user_contest_results WHERE user_id = ? ORDER BY contest_date DESC, id DESC")
-      .all(userId))
-      .map((r) => ({
-        id: r.id,
-        contestId: r.contest_id,
-        contestName: r.contest_name,
-        contestDate: r.contest_date,
-        rank: r.rank_val,
-        score: r.score_val,
-        problemsSolved: r.problems_solved,
-        leetcodeProfileUrl: r.leetcode_profile_url || "",
-        verificationStatus: r.verification_status || "Self-Reported / Unverified",
-        ratingAfter: r.rating_after,
-        createdAt: r.created_at,
-      }));
-
-    ratingHistory = (await db
-      .prepare("SELECT * FROM contest_rating_history WHERE user_id = ? ORDER BY contest_date ASC, id ASC")
-      .all(userId))
-      .map((h) => ({
-        id: h.id,
-        resultId: h.result_id,
-        contestName: h.contest_name,
-        contestDate: h.contest_date,
-        previousRating: h.previous_rating,
-        newRating: h.new_rating,
-        ratingChange: h.rating_change,
-        verificationStatus: h.verification_status || "Self-Reported / Unverified",
-      }));
+    [contestRows, trackRows, rawResults, rawRatingHistory] = await Promise.all([
+      db.prepare("SELECT * FROM contests ORDER BY start_time_ms DESC").all(),
+      db.prepare("SELECT * FROM user_contest_tracking WHERE user_id = ?").all(userId),
+      db.prepare("SELECT * FROM user_contest_results WHERE user_id = ? ORDER BY contest_date DESC, id DESC").all(userId),
+      db.prepare("SELECT * FROM contest_rating_history WHERE user_id = ? ORDER BY contest_date ASC, id ASC").all(userId),
+    ]);
+    const ascContests = [...contestRows].sort((a, b) => Number(a.start_time_ms) - Number(b.start_time_ms));
+    await syncContestNotificationsForUser(userId, nowMs, [ascContests, trackRows, rawResults]);
+  } else {
+    contestRows = await db.prepare("SELECT * FROM contests ORDER BY start_time_ms DESC").all();
   }
+
+  const trackMap = new Map(trackRows.map((t) => [t.contest_id, t]));
+  const results = rawResults.map((r) => ({
+    id: r.id,
+    contestId: r.contest_id,
+    contestName: r.contest_name,
+    contestDate: r.contest_date,
+    rank: r.rank_val,
+    score: r.score_val,
+    problemsSolved: r.problems_solved,
+    leetcodeProfileUrl: r.leetcode_profile_url || "",
+    verificationStatus: r.verification_status || "Self-Reported / Unverified",
+    ratingAfter: r.rating_after,
+    createdAt: r.created_at,
+  }));
+
+  const ratingHistory = rawRatingHistory.map((h) => ({
+    id: h.id,
+    resultId: h.result_id,
+    contestName: h.contest_name,
+    contestDate: h.contest_date,
+    previousRating: h.previous_rating,
+    newRating: h.new_rating,
+    ratingChange: h.rating_change,
+    verificationStatus: h.verification_status || "Self-Reported / Unverified",
+  }));
 
   const resByContestId = new Set(results.map((r) => r.contestId).filter(Boolean));
   const resByName = new Set(results.map((r) => String(r.contestName || "").toLowerCase()));
@@ -820,14 +848,19 @@ if (!USE_POSTGRES) ensureOfficialLeetCodeSchedule();
 
 async function getUserPlaygroundBundle(userId) {
   if (!userId) return { programs: [], solvedChallengeIds: [] };
-  const progRows = await db
-    .prepare(
-      `SELECT p.*, (SELECT COUNT(*) FROM playground_versions v WHERE v.program_id = p.id) AS version_count
-       FROM playground_programs p
-       WHERE p.user_id = ?
-       ORDER BY p.updated_at DESC, p.rowid DESC`
-    )
-    .all(userId);
+  const [progRows, solvedRows] = await Promise.all([
+    db
+      .prepare(
+        `SELECT p.*, (SELECT COUNT(*) FROM playground_versions v WHERE v.program_id = p.id) AS version_count
+         FROM playground_programs p
+         WHERE p.user_id = ?
+         ORDER BY p.updated_at DESC, p.rowid DESC`
+      )
+      .all(userId),
+    db
+      .prepare("SELECT challenge_id FROM playground_challenge_progress WHERE user_id = ?")
+      .all(userId),
+  ]);
 
   const programs = progRows.map((p) => ({
     id: p.id,
@@ -841,9 +874,6 @@ async function getUserPlaygroundBundle(userId) {
     createdAt: p.created_at,
   }));
 
-  const solvedRows = await db
-    .prepare("SELECT challenge_id FROM playground_challenge_progress WHERE user_id = ?")
-    .all(userId);
   const solvedChallengeIds = solvedRows.map((r) => r.challenge_id);
 
   return { programs, solvedChallengeIds };
@@ -863,18 +893,17 @@ async function getUserActivityAnalytics(userId) {
     dateCounts.set(dayKey, (dateCounts.get(dayKey) || 0) + 1);
   };
 
-  for (const r of await db.prepare("SELECT created_at FROM arena_submissions WHERE user_id = ?").all(userId)) {
-    bumpDate(r.created_at);
-  }
-  for (const r of await db.prepare("SELECT updated_at FROM playground_programs WHERE user_id = ?").all(userId)) {
-    bumpDate(r.updated_at);
-  }
-  for (const r of await db.prepare("SELECT created_at FROM user_contest_results WHERE user_id = ?").all(userId)) {
-    bumpDate(r.created_at);
-  }
-  for (const r of await db.prepare("SELECT started_at FROM interview_sessions WHERE user_id = ?").all(userId)) {
-    bumpDate(r.started_at);
-  }
+  const [subDates, pgDates, contestDates, ivDates, interviewsRow] = await Promise.all([
+    db.prepare("SELECT created_at FROM arena_submissions WHERE user_id = ?").all(userId),
+    db.prepare("SELECT updated_at FROM playground_programs WHERE user_id = ?").all(userId),
+    db.prepare("SELECT created_at FROM user_contest_results WHERE user_id = ?").all(userId),
+    db.prepare("SELECT started_at FROM interview_sessions WHERE user_id = ?").all(userId),
+    db.prepare("SELECT COUNT(*) AS cnt FROM interview_sessions WHERE user_id = ? AND LOWER(status) = 'completed'").get(userId),
+  ]);
+  for (const r of subDates) bumpDate(r.created_at);
+  for (const r of pgDates) bumpDate(r.updated_at);
+  for (const r of contestDates) bumpDate(r.created_at);
+  for (const r of ivDates) bumpDate(r.started_at);
 
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const now = new Date();
@@ -902,10 +931,6 @@ async function getUserActivityAnalytics(userId) {
       break;
     }
   }
-
-  const interviewsRow = await db
-    .prepare("SELECT COUNT(*) AS cnt FROM interview_sessions WHERE user_id = ? AND LOWER(status) = 'completed'")
-    .get(userId);
 
   return {
     streakDays,

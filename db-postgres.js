@@ -75,7 +75,7 @@ function getPool() {
   const { Pool } = require("pg");
   pool = new Pool({
     connectionString,
-    max: Number(process.env.PG_POOL_MAX || 5),
+    max: Number(process.env.PG_POOL_MAX || 8),
     ssl: getSslConfig(connectionString),
   });
   return pool;
@@ -150,6 +150,18 @@ async function exec(rawSql) {
 
 async function initSchema() {
   loadEnvFiles();
+  // Fast path: skip opening a separate DDL connection & re-running 376 lines of DDL
+  // on every Vercel cold start when the schema is already initialized.
+  if (getDatabaseUrl()) {
+    try {
+      const check = await getPool().query("SELECT to_regclass('public.users') AS tbl");
+      if (check.rows && check.rows[0] && check.rows[0].tbl) {
+        return;
+      }
+    } catch (_) {
+      // Fall through to full schema initialization if check fails.
+    }
+  }
   const sqlPath = path.join(__dirname, "schema.postgres.sql");
   if (!fs.existsSync(sqlPath)) {
     throw new Error(`PostgreSQL schema file not found at ${sqlPath}`);
