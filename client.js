@@ -420,6 +420,15 @@
 
     document.body.classList.toggle("in-dashboard", isDash);
 
+    // Guard against browser password-manager autofill leaking login email into the search bar
+    const searchEl = document.getElementById("dash-search-input");
+    if (isDash && searchEl && state.user?.email) {
+      const sv = searchEl.value.trim().toLowerCase();
+      if (sv && sv === state.user.email.trim().toLowerCase()) {
+        searchEl.value = "";
+      }
+    }
+
     navButtons.forEach((btn) => {
       const target = btn.getAttribute("data-nav");
       if (
@@ -1277,8 +1286,19 @@
   }
 
   if (dashSearchInput) {
+    const unlockSearchInput = () => {
+      if (dashSearchInput.hasAttribute("readonly")) {
+        dashSearchInput.removeAttribute("readonly");
+      }
+    };
+    dashSearchInput.addEventListener("pointerdown", unlockSearchInput);
+    dashSearchInput.addEventListener("touchstart", unlockSearchInput, { passive: true });
     dashSearchInput.addEventListener("input", (e) => renderDashSearchResults(e.target.value));
     dashSearchInput.addEventListener("focus", (e) => {
+      unlockSearchInput();
+      if (state.user?.email && e.target.value.trim().toLowerCase() === state.user.email.trim().toLowerCase()) {
+        e.target.value = "";
+      }
       if (e.target.value.trim()) renderDashSearchResults(e.target.value);
     });
     dashSearchInput.addEventListener("keydown", (e) => {
