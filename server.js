@@ -315,8 +315,39 @@ async function serializeTeamListing(row, currentUserId) {
 
   let members = [];
   let isMember = false;
-  if (isMine) {
+  let myRole = isMine ? "Team Lead" : "";
+  let myJoinedAt = isMine ? (row.created_at || null) : null;
+  let leadSub = "";
+
+  if (!isMine && currentUserId) {
+    const reqMem = await db.prepare(
+        `SELECT id, role_applied, created_at FROM teamforge_requests
+         WHERE listing_id = ? AND applicant_user_id = ? AND COALESCE(status, 'pending') = 'accepted'`
+      )
+      .get(row.id, currentUserId);
+    const invMem = await db.prepare(
+        `SELECT id, role_offered, created_at FROM teamforge_invites
+         WHERE listing_id = ? AND invitee_user_id = ? AND status = 'accepted'`
+      )
+      .get(row.id, currentUserId);
+    isMember = Boolean(reqMem || invMem);
+    if (invMem) {
+      myRole = invMem.role_offered || "Team Member";
+      myJoinedAt = invMem.created_at || null;
+    } else if (reqMem) {
+      myRole = reqMem.role_applied || "Team Member";
+      myJoinedAt = reqMem.created_at || null;
+    }
+  }
+
+  if (isMine || isMember) {
+    if (row.creator_user_id) {
+      const leadRow = await db.prepare("SELECT COALESCE(college_sub, '') AS college_sub FROM users WHERE id = ?")
+        .get(row.creator_user_id);
+      leadSub = leadRow?.college_sub || "";
+    }
     const seenMemberIds = new Set();
+    if (row.creator_user_id) seenMemberIds.add(row.creator_user_id);
     const accReqRows = await db.prepare(
         `SELECT r.applicant_user_id AS user_id, COALESCE(u.name, r.applicant_name) AS name,
                 COALESCE(u.college_sub, '') AS college_sub, r.role_applied AS role, r.created_at
@@ -361,18 +392,6 @@ async function serializeTeamListing(row, currentUserId) {
         });
       }
     }
-  } else if (currentUserId) {
-    const reqMem = await db.prepare(
-        `SELECT id FROM teamforge_requests
-         WHERE listing_id = ? AND applicant_user_id = ? AND COALESCE(status, 'pending') = 'accepted'`
-      )
-      .get(row.id, currentUserId);
-    const invMem = await db.prepare(
-        `SELECT id FROM teamforge_invites
-         WHERE listing_id = ? AND invitee_user_id = ? AND status = 'accepted'`
-      )
-      .get(row.id, currentUserId);
-    isMember = Boolean(reqMem || invMem);
   }
 
   return {
@@ -380,6 +399,7 @@ async function serializeTeamListing(row, currentUserId) {
     hackathon: row.hackathon,
     project: row.project,
     lead: row.lead,
+    leadSub,
     currentMembers: row.current_members,
     maxMembers: row.max_members,
     mode: row.mode,
@@ -389,9 +409,12 @@ async function serializeTeamListing(row, currentUserId) {
     description: row.description,
     contact: row.contact || "",
     applicants: row.applicants || 0,
+    createdAt: row.created_at || null,
     updatedAt: row.updated_at || undefined,
     isMine,
     isMember,
+    myRole,
+    myJoinedAt,
     members,
     requests,
   };
@@ -2412,6 +2435,22 @@ async function handleRequest(req, res) {
     return;
   }
 
+  if (urlPath === "/api/teamforge" && req.method === "GET") {
+    const auth = await getAuthUser(req);
+    if (!auth) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
+    try {
+      const [tfRows, teamInvites] = await Promise.all([
+        db.prepare("SELECT * FROM teamforge_listings ORDER BY created_at DESC, rowid DESC").all(),
+        getUserTeamForgeInvites(auth.row.id),
+      ]);
+      const teamforge = await Promise.all(tfRows.map((r) => serializeTeamListing(r, auth.row.id)));
+      sendJson(res, 200, { ok: true, teamforge, teamInvites });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return;
+  }
+
   if (urlPath === "/api/teamforge" && req.method === "POST") {
     const auth = await getAuthUser(req);
     if (!auth) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
@@ -3876,14 +3915,28 @@ async function handleRequest(req, res) {
     }
     const ext = path.extname(fullPath).toLowerCase();
     const baseName = path.basename(fullPath).toLowerCase();
-    const etag = `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
+    const isRootHtml = baseName === "index.html" && path.dirname(fullPath) === ROOT;
+    const localVersionedAssets = isRootHtml
+      ? ["styles.css", "client.js", "arena-problems.js", "opportunities-data.js", "interview-app.js"]
+      : [];
+    const assetVersions = {};
+    let versionTag = "";
+    for (const asset of localVersionedAssets) {
+      try {
+        const st = fs.statSync(path.join(ROOT, asset));
+        const ver = Math.floor(st.mtimeMs).toString(36);
+        assetVersions[asset] = ver;
+        versionTag += `-${ver}`;
+      } catch (_) {}
+    }
+    const etag = `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}${versionTag}"`;
     const cacheControl =
       baseName === "favicon.svg"
         ? "public, max-age=31536000, immutable"
         : ext === ".html"
           ? "no-cache"
           : [".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico"].includes(ext)
-            ? "public, max-age=3600, stale-while-revalidate=86400"
+            ? "public, max-age=0, must-revalidate"
             : "no-cache";
 
     if (req.headers["if-none-match"] === etag) {
@@ -3892,11 +3945,23 @@ async function handleRequest(req, res) {
       return;
     }
 
-    fs.readFile(fullPath, (err, data) => {
+    fs.readFile(fullPath, (err, rawData) => {
       if (err) {
         res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
         res.end("Not Found");
         return;
+      }
+      let data = rawData;
+      if (isRootHtml && Object.keys(assetVersions).length > 0) {
+        let html = rawData.toString("utf8");
+        for (const [asset, ver] of Object.entries(assetVersions)) {
+          const escaped = asset.replace(/\./g, "\\.");
+          html = html.replace(
+            new RegExp(`(href|src)=["']${escaped}["']`, "g"),
+            `$1="${asset}?v=${ver}"`
+          );
+        }
+        data = Buffer.from(html, "utf8");
       }
       const headers = {
         "Content-Type": MIME_TYPES[ext] || "application/octet-stream",

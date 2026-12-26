@@ -1110,10 +1110,19 @@
             cat: "TeamForge",
             run: () => {
               showView("teamforge");
-              const tfSearch = document.getElementById("tf-search-input");
-              if (tfSearch) {
-                tfSearch.value = t.project;
-                tfSearch.dispatchEvent(new Event("input"));
+              if (t.isMine || isTfJoined(t)) {
+                tfState.teamsSearch = t.project;
+                tfState.teamsFilter = "all";
+                const teamsSearch = document.getElementById("tf-teams-search-input");
+                if (teamsSearch) teamsSearch.value = t.project;
+                switchTeamForgeTab("teams");
+                renderTeamForgeTeams();
+              } else {
+                const tfSearch = document.getElementById("tf-search-input");
+                if (tfSearch) {
+                  tfSearch.value = t.project;
+                  tfSearch.dispatchEvent(new Event("input"));
+                }
               }
             },
           });
@@ -5982,15 +5991,25 @@
     activeTab: "listings",
     roleFilter: "all",
     search: "",
+    teamsFilter: "all",
+    teamsSearch: "",
     activeJoinId: null,
     editingId: null,
   };
 
   const tfTabListings = document.getElementById("tf-tab-listings");
+  const tfTabTeams = document.getElementById("tf-tab-teams");
   const tfTabMine = document.getElementById("tf-tab-mine");
   const tfCountListings = document.getElementById("tf-count-listings");
+  const tfCountTeams = document.getElementById("tf-count-teams");
   const tfCountMine = document.getElementById("tf-count-mine");
   const tfListingsPanel = document.getElementById("tf-listings-panel");
+  const tfTeamsPanel = document.getElementById("tf-teams-panel");
+  const tfTeamsSearchInput = document.getElementById("tf-teams-search-input");
+  const tfTeamsFilterPills = document.getElementById("tf-teams-filter-pills");
+  const tfTeamsLabel = document.getElementById("tf-teams-label");
+  const tfTeamsRefreshBtn = document.getElementById("tf-teams-refresh-btn");
+  const tfTeamsGrid = document.getElementById("tf-teams-grid");
   const tfMinePanel = document.getElementById("tf-mine-panel");
   const tfMineListWrap = document.getElementById("tf-mine-list-wrap");
   const tfMineLabel = document.getElementById("tf-mine-label");
@@ -6087,15 +6106,51 @@
   const tfOptinTipEnable = document.getElementById("tf-optin-tip-enable");
   const tfOptinTipEmail = document.getElementById("tf-optin-tip-email");
 
+  function isTfJoined(item) {
+    if (!item || item.isMine) return false;
+    if (item.isMember) return true;
+    return (tfInvitesState.received || []).some(
+      (x) => x.listingId === item.id && x.status === "accepted"
+    );
+  }
+
+  function formatTfDate(raw) {
+    if (!raw) return "—";
+    const str = String(raw).trim();
+    if (!str) return "—";
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(str)
+      ? str.replace(" ", "T") + "Z"
+      : str;
+    const d = new Date(normalized);
+    if (Number.isNaN(d.getTime())) return str;
+    return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function getTfInitials(name) {
+    return (
+      String(name || "U")
+        .split(" ")
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0].toUpperCase())
+        .join("") || "U"
+    );
+  }
+
   function switchTeamForgeTab(tabKey, showFormInsideMine = false) {
     tfState.activeTab = tabKey;
     const isList = tabKey === "listings";
+    const isTeams = tabKey === "teams";
     const isMine = tabKey === "mine";
     const isInv = tabKey === "invites";
 
     if (tfTabListings) {
       tfTabListings.classList.toggle("active", isList);
       tfTabListings.setAttribute("aria-selected", String(isList));
+    }
+    if (tfTabTeams) {
+      tfTabTeams.classList.toggle("active", isTeams);
+      tfTabTeams.setAttribute("aria-selected", String(isTeams));
     }
     if (tfTabMine) {
       tfTabMine.classList.toggle("active", isMine);
@@ -6106,11 +6161,15 @@
       tfTabInvites.setAttribute("aria-selected", String(isInv));
     }
     if (tfListingsPanel) tfListingsPanel.classList.toggle("hidden", !isList);
+    if (tfTeamsPanel) tfTeamsPanel.classList.toggle("hidden", !isTeams);
     if (tfMinePanel) tfMinePanel.classList.toggle("hidden", !isMine);
     if (tfInvitesPanel) tfInvitesPanel.classList.toggle("hidden", !isInv);
     if (isMine) {
       if (tfMineListWrap) tfMineListWrap.classList.toggle("hidden", showFormInsideMine);
       if (tfCreatePanel) tfCreatePanel.classList.toggle("hidden", !showFormInsideMine);
+    }
+    if (isTeams) {
+      renderTeamForgeTeams();
     }
     if (isInv) {
       renderTeamForgeInvites();
@@ -6376,7 +6435,7 @@
           }
           renderTeamForgeListings();
           renderTeamForgeInvites();
-          showToast(decision === "accept" ? `Joined ${item.project} directly! ✓` : "Invitation declined.");
+          showToast(decision === "accept" ? `Joined ${item.project}! Moved to Your Teams ✓` : "Invitation declined.");
         } else {
           btn.disabled = false;
           showToast(res.data?.error || "Could not respond to invite.");
@@ -6570,10 +6629,281 @@
     mine.forEach((item) => tfMineGrid.appendChild(createTfCard(item)));
   }
 
+  function createTfTeamDetailCard(item) {
+    const st = getTfStatusInfo(item);
+    const myInvite = !item.isMine
+      ? (tfInvitesState.received || []).find((x) => x.listingId === item.id && x.status === "accepted") || null
+      : null;
+    const membersList = Array.isArray(item.members) ? item.members : [];
+    const roleLabel = item.isMine
+      ? "Team Lead"
+      : `Joined${item.myRole || myInvite?.roleOffered ? ` • ${item.myRole || myInvite.roleOffered}` : ""}`;
+    const createdDateStr = formatTfDate(item.createdAt);
+    const joinedDateStr = !item.isMine ? formatTfDate(item.myJoinedAt || myInvite?.createdAt) : "";
+    const deadlineStr = item.deadline || "Open";
+    const neededRoles = Array.isArray(item.neededRoles) ? item.neededRoles.filter(Boolean) : [];
+    const skills = Array.isArray(item.skills) ? item.skills.filter(Boolean) : [];
+    const showFallbackSelf = !item.isMine && membersList.length === 0;
+    const totalRosterCount = 1 + (showFallbackSelf ? 1 : membersList.length);
+
+    const card = document.createElement("article");
+    card.className = "tf-team-card";
+    card.innerHTML = `
+      <div class="tf-team-card-head">
+        <div class="tf-team-badges">
+          <span class="tf-hack-banner">${escapeHtmlAttr(item.hackathon)}</span>
+          <span class="tf-team-mode-pill">${escapeHtmlAttr(item.mode || "Online")}</span>
+        </div>
+        <div class="tf-team-badges">
+          <span class="tf-team-role-pill${item.isMine ? " lead" : " joined"}">${escapeHtmlAttr(roleLabel)}</span>
+          <span class="opp-status-pill">${st.joined} / ${st.max} Members</span>
+        </div>
+      </div>
+
+      <div class="tf-team-title-row">
+        <div>
+          <h3>${escapeHtmlAttr(item.project)}</h3>
+          <div class="opp-org-name">Led by ${escapeHtmlAttr(item.lead)}${item.leadSub ? ` • ${escapeHtmlAttr(item.leadSub)}` : ""} &bull; ${st.remaining > 0 ? `${st.remaining} open ${st.remaining === 1 ? "spot" : "spots"}` : "Team Full"}</div>
+        </div>
+      </div>
+
+      <div class="tf-progress-track">
+        <div class="tf-progress-fill${st.remaining === 0 ? " full" : ""}" style="width:${st.pct}%"></div>
+      </div>
+
+      <p class="opp-card-desc">${escapeHtmlAttr(item.description || "")}</p>
+
+      <div class="tf-team-section">
+        <div class="tf-team-section-title">Dates &amp; Contact</div>
+        <div class="opp-specs-grid tf-team-dates-grid">
+          <div class="opp-spec-item">
+            <span>Deadline / Timeline</span>
+            <strong>${escapeHtmlAttr(deadlineStr)}</strong>
+          </div>
+          <div class="opp-spec-item">
+            <span>Listed On</span>
+            <strong>${escapeHtmlAttr(createdDateStr)}</strong>
+          </div>
+          <div class="opp-spec-item">
+            <span>${item.isMine ? "Last Updated" : "Joined On"}</span>
+            <strong>${escapeHtmlAttr(item.isMine ? (item.updatedAt || "—") : joinedDateStr)}</strong>
+          </div>
+          <div class="opp-spec-item">
+            <span>Team Contact</span>
+            <strong>${escapeHtmlAttr(item.contact || "Direct Apply")}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="tf-team-section">
+        <div class="tf-team-section-title">Requirements &amp; Stack</div>
+        <div class="hack-tags">
+          ${neededRoles.length ? neededRoles.map((r) => `<span class="tf-role-chip">Need: ${escapeHtmlAttr(r)}</span>`).join("") : `<span class="tf-team-muted-chip">No open roles listed</span>`}
+          ${skills.map((s) => `<span>${escapeHtmlAttr(s)}</span>`).join("")}
+        </div>
+      </div>
+
+      <div class="tf-team-section">
+        <div class="tf-team-section-title">Team Members (${totalRosterCount})</div>
+        <div class="tf-team-members-list">
+          <div class="tf-team-member-row">
+            <span class="tf-team-member-avatar lead">${escapeHtmlAttr(getTfInitials(item.lead))}</span>
+            <div class="tf-team-member-meta">
+              <strong>${escapeHtmlAttr(item.lead)}${item.isMine ? " (You)" : ""}</strong>
+              <span>Team Lead${item.leadSub ? ` • ${escapeHtmlAttr(item.leadSub)}` : ""}</span>
+            </div>
+            <span class="tf-team-member-tag lead">Lead</span>
+          </div>
+          ${membersList
+            .map(
+              (m) => `
+                <div class="tf-team-member-row">
+                  <span class="tf-team-member-avatar">${escapeHtmlAttr(getTfInitials(m.name))}</span>
+                  <div class="tf-team-member-meta">
+                    <strong>${escapeHtmlAttr(m.name)}</strong>
+                    <span>${escapeHtmlAttr(m.role)}${m.collegeSub ? ` • ${escapeHtmlAttr(m.collegeSub)}` : ""}${m.joinedAt ? ` • Joined ${escapeHtmlAttr(formatTfDate(m.joinedAt))}` : ""}</span>
+                  </div>
+                  <div class="tf-req-actions">
+                    <span class="tf-team-member-tag">${m.source === "invite" ? "Invited" : "Joined"}</span>
+                    ${
+                      item.isMine
+                        ? `<button type="button" class="tf-req-btn reject tf-team-remove-btn" data-member-id="${m.userId}" data-member-name="${escapeHtmlAttr(m.name)}">Remove</button>`
+                        : ""
+                    }
+                  </div>
+                </div>
+              `
+            )
+            .join("")}
+          ${
+            showFallbackSelf
+              ? `<div class="tf-team-member-row">
+                   <span class="tf-team-member-avatar">${escapeHtmlAttr(getTfInitials(userProfile?.name || state.user?.name || "You"))}</span>
+                   <div class="tf-team-member-meta">
+                     <strong>${escapeHtmlAttr(userProfile?.name || state.user?.name || "You")} (You)</strong>
+                     <span>${escapeHtmlAttr(item.myRole || myInvite?.roleOffered || "Team Member")}${joinedDateStr !== "—" ? ` • Joined ${escapeHtmlAttr(joinedDateStr)}` : ""}</span>
+                   </div>
+                   <span class="tf-team-member-tag">Joined</span>
+                 </div>`
+              : ""
+          }
+        </div>
+      </div>
+
+      <div class="opp-card-actions tf-team-actions">
+        ${
+          item.isMine
+            ? `<button type="button" class="btn-opp-pri tf-team-rec-btn">Find Matches</button>
+               <button type="button" class="btn-opp-sec tf-team-manage-btn">Manage Listing</button>`
+            : `<button type="button" class="btn-opp-sec tf-team-leave-btn">Leave Team</button>`
+        }
+      </div>
+    `;
+
+    card.querySelectorAll(".tf-team-remove-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const memberId = btn.getAttribute("data-member-id");
+        const memberName = btn.getAttribute("data-member-name") || "this teammate";
+        if (!confirm(`Remove ${memberName} from ${item.project}?`)) return;
+        btn.disabled = true;
+        const res = await apiRequest(
+          `/api/teamforge/${encodeURIComponent(item.id)}/members/${encodeURIComponent(memberId)}/remove`,
+          { method: "POST", body: {} }
+        );
+        if (res.ok && res.data?.listing) {
+          const idx = tfListings.findIndex((x) => x.id === item.id);
+          if (idx !== -1) tfListings[idx] = res.data.listing;
+          if (res.data.invites) {
+            tfInvitesState.received = res.data.invites.received || [];
+            tfInvitesState.sent = res.data.invites.sent || [];
+          }
+          saveTfListings();
+          renderTeamForgeListings();
+          renderTeamForgeInvites();
+          showToast(`Removed ${memberName} from ${item.project}.`);
+        } else {
+          btn.disabled = false;
+          showToast(res.data?.error || "Could not remove teammate.");
+        }
+      });
+    });
+
+    const leaveBtn = card.querySelector(".tf-team-leave-btn");
+    if (leaveBtn) {
+      leaveBtn.addEventListener("click", async () => {
+        if (!confirm(`Leave ${item.project}? The listing will return to Opportunity Listing.`)) return;
+        leaveBtn.disabled = true;
+        const res = await apiRequest(`/api/teamforge/${encodeURIComponent(item.id)}/leave`, {
+          method: "POST",
+          body: {},
+        });
+        if (res.ok && res.data?.listing) {
+          const idx = tfListings.findIndex((x) => x.id === item.id);
+          if (idx !== -1) tfListings[idx] = res.data.listing;
+          delete tfAppliedMap[item.id];
+          if (res.data.invites) {
+            tfInvitesState.received = res.data.invites.received || [];
+            tfInvitesState.sent = res.data.invites.sent || [];
+          }
+          try { localStorage.setItem(TF_APPLIED_KEY, JSON.stringify(tfAppliedMap)); } catch (_) {}
+          saveTfListings();
+          renderTeamForgeListings();
+          renderTeamForgeInvites();
+          showToast(`You left ${item.project}.`);
+        } else {
+          leaveBtn.disabled = false;
+          showToast(res.data?.error || "Could not leave team.");
+        }
+      });
+    }
+
+    const recBtn = card.querySelector(".tf-team-rec-btn");
+    if (recBtn) recBtn.addEventListener("click", () => openTfRecommendationsModal(item));
+
+    const manageBtn = card.querySelector(".tf-team-manage-btn");
+    if (manageBtn) manageBtn.addEventListener("click", () => openTeamForgeEdit(item));
+
+    return card;
+  }
+
+  function renderTeamForgeTeams() {
+    const myTeams = tfListings.filter((item) => item.isMine || isTfJoined(item));
+    if (tfCountTeams) {
+      tfCountTeams.textContent = `${myTeams.length} ${myTeams.length === 1 ? "Team" : "Teams"}`;
+    }
+    if (!tfTeamsGrid) return;
+
+    const q = (tfState.teamsSearch || "").trim().toLowerCase();
+    const filtered = myTeams.filter((item) => {
+      if (tfState.teamsFilter === "joined" && item.isMine) return false;
+      if (tfState.teamsFilter === "leading" && !item.isMine) return false;
+      if (!q) return true;
+      const memberHay = (item.members || []).map((m) => `${m.name} ${m.role} ${m.collegeSub || ""}`).join(" ");
+      const hay = `${item.hackathon} ${item.project} ${item.lead} ${(item.neededRoles || []).join(" ")} ${(item.skills || []).join(" ")} ${item.description} ${memberHay}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (tfTeamsLabel) {
+      const joinedCount = myTeams.filter((x) => !x.isMine).length;
+      const leadingCount = myTeams.filter((x) => x.isMine).length;
+      tfTeamsLabel.textContent =
+        myTeams.length === 0
+          ? "0 Teams"
+          : `Showing ${filtered.length} of ${myTeams.length} (${leadingCount} leading, ${joinedCount} joined)`;
+    }
+
+    tfTeamsGrid.innerHTML = "";
+    if (filtered.length === 0) {
+      tfTeamsGrid.innerHTML = `
+        <div class="tf-empty-card" style="grid-column:1/-1;">
+          <div class="tf-empty-ico" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          </div>
+          <h3>${myTeams.length === 0 ? "You Haven't Joined or Created a Team Yet" : "No Matching Teams Found"}</h3>
+          <p>${
+            myTeams.length === 0
+              ? "Once you join a hackathon squad or publish your own team listing, all members, requirements, and dates will appear here in one place."
+              : "No teams match your current search or filter. Try switching back to All Teams."
+          }</p>
+          <div class="tf-empty-actions">
+            ${
+              myTeams.length === 0
+                ? `<button type="button" class="btn-opp-pri" id="tf-teams-browse-btn">Browse Open Teams</button>
+                   <button type="button" class="btn-opp-sec" id="tf-teams-create-btn">+ Create Team Listing</button>`
+                : `<button type="button" class="btn-opp-sec" id="tf-teams-reset-filter-btn">Show All Teams</button>`
+            }
+          </div>
+        </div>
+      `;
+      const browseBtn = document.getElementById("tf-teams-browse-btn");
+      if (browseBtn) browseBtn.addEventListener("click", () => switchTeamForgeTab("listings"));
+      const createBtn = document.getElementById("tf-teams-create-btn");
+      if (createBtn) createBtn.addEventListener("click", () => openTeamForgeCreate(""));
+      const resetBtn = document.getElementById("tf-teams-reset-filter-btn");
+      if (resetBtn) {
+        resetBtn.addEventListener("click", () => {
+          tfState.teamsFilter = "all";
+          tfState.teamsSearch = "";
+          if (tfTeamsSearchInput) tfTeamsSearchInput.value = "";
+          if (tfTeamsFilterPills) {
+            tfTeamsFilterPills.querySelectorAll("[data-tf-team-filter]").forEach((b) => {
+              b.classList.toggle("active", b.getAttribute("data-tf-team-filter") === "all");
+            });
+          }
+          renderTeamForgeTeams();
+        });
+      }
+      return;
+    }
+
+    filtered.forEach((item) => tfTeamsGrid.appendChild(createTfTeamDetailCard(item)));
+  }
+
   function renderTeamForgeListings() {
     renderTeamForgeMine();
+    renderTeamForgeTeams();
     if (!tfListingsGrid) return;
-    const openListings = tfListings.filter((item) => !item.isMine);
+    const openListings = tfListings.filter((item) => !item.isMine && !isTfJoined(item));
     if (tfCountListings) tfCountListings.textContent = `${openListings.length} Open`;
 
     const q = tfState.search.trim().toLowerCase();
@@ -6593,6 +6923,7 @@
     tfListingsGrid.innerHTML = "";
     if (typeof renderDashboardHome === "function") renderDashboardHome();
     if (filtered.length === 0) {
+      const myTeamsCount = tfListings.filter((x) => x.isMine || isTfJoined(x)).length;
       const mineCount = tfListings.filter((x) => x.isMine).length;
       tfListingsGrid.innerHTML = `
         <div class="tf-empty-card" style="grid-column:1/-1;">
@@ -6602,12 +6933,21 @@
           <h3>${openListings.length === 0 ? "No Open Squads From Other Builders Yet" : "No Matching Team Listings Found"}</h3>
           <p>${
             openListings.length === 0
-              ? "When other students & developers recruit teammates for hackathons, their listings appear here for you to join."
+              ? "When other students & developers recruit teammates for hackathons, their listings appear here for you to join. Teams you've already joined live in Your Teams."
               : "No squads match your current search or role filter. Try switching back to All Roles."
           }</p>
-          ${mineCount > 0 ? `<div class="tf-empty-actions"><button type="button" class="btn-opp-sec" id="tf-go-mine-btn">View Your Listings (${mineCount}) &rarr;</button></div>` : ""}
+          ${
+            myTeamsCount > 0 || mineCount > 0
+              ? `<div class="tf-empty-actions">
+                   ${myTeamsCount > 0 ? `<button type="button" class="btn-opp-pri" id="tf-go-teams-btn">View Your Teams (${myTeamsCount}) &rarr;</button>` : ""}
+                   ${mineCount > 0 ? `<button type="button" class="btn-opp-sec" id="tf-go-mine-btn">View Your Listings (${mineCount}) &rarr;</button>` : ""}
+                 </div>`
+              : ""
+          }
         </div>
       `;
+      const goTeamsBtn = document.getElementById("tf-go-teams-btn");
+      if (goTeamsBtn) goTeamsBtn.addEventListener("click", () => switchTeamForgeTab("teams", false));
       const goMineBtn = document.getElementById("tf-go-mine-btn");
       if (goMineBtn) goMineBtn.addEventListener("click", () => switchTeamForgeTab("mine", false));
       return;
@@ -6616,7 +6956,50 @@
     filtered.forEach((item) => tfListingsGrid.appendChild(createTfCard(item)));
   }
 
+  async function refreshTeamForgeData() {
+    if (!authToken) {
+      renderTeamForgeListings();
+      renderTeamForgeInvites();
+      return;
+    }
+    const res = await apiRequest("/api/teamforge");
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data.teamforge)) tfListings = res.data.teamforge;
+      if (res.data.teamInvites && typeof res.data.teamInvites === "object") {
+        tfInvitesState.received = Array.isArray(res.data.teamInvites.received) ? res.data.teamInvites.received : [];
+        tfInvitesState.sent = Array.isArray(res.data.teamInvites.sent) ? res.data.teamInvites.sent : [];
+      }
+      saveTfListings();
+      updateTfInvitesBadge();
+      renderTeamForgeListings();
+      renderTeamForgeInvites();
+    }
+  }
+
   if (tfTabListings) tfTabListings.addEventListener("click", () => switchTeamForgeTab("listings"));
+  if (tfTabTeams) {
+    tfTabTeams.addEventListener("click", () => {
+      switchTeamForgeTab("teams");
+      refreshTeamForgeData();
+    });
+  }
+  if (tfTeamsRefreshBtn) tfTeamsRefreshBtn.addEventListener("click", refreshTeamForgeData);
+  if (tfTeamsSearchInput) {
+    tfTeamsSearchInput.addEventListener("input", (e) => {
+      tfState.teamsSearch = e.target.value;
+      renderTeamForgeTeams();
+    });
+  }
+  if (tfTeamsFilterPills) {
+    tfTeamsFilterPills.querySelectorAll("[data-tf-team-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tfTeamsFilterPills.querySelectorAll("[data-tf-team-filter]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        tfState.teamsFilter = btn.getAttribute("data-tf-team-filter") || "all";
+        renderTeamForgeTeams();
+      });
+    });
+  }
   if (tfTabMine) {
     tfTabMine.addEventListener("click", () => {
       resetCreateFormMode();
@@ -6749,7 +7132,7 @@
                 }
                 renderTeamForgeListings();
                 renderTeamForgeInvites();
-                showToast(decision === "accept" ? `Joined ${inv.project}! ✓` : "Invitation declined.");
+                showToast(decision === "accept" ? `Joined ${inv.project}! Moved to Your Teams ✓` : "Invitation declined.");
               } else {
                 btn.disabled = false;
                 showToast(res.data?.error || "Could not respond to invite.");
@@ -7165,6 +7548,7 @@
         note: tfJoinNote?.value.trim() || "",
       };
 
+      let joinedDirectly = false;
       if (authToken) {
         const res = await apiRequest(`/api/teamforge/${encodeURIComponent(joinId)}/apply`, {
           method: "POST",
@@ -7173,21 +7557,33 @@
         if (res.ok && res.data?.listing) {
           const idx = tfListings.findIndex((x) => x.id === joinId);
           if (idx !== -1) tfListings[idx] = res.data.listing;
+          if (res.data.invites) {
+            tfInvitesState.received = res.data.invites.received || [];
+            tfInvitesState.sent = res.data.invites.sent || [];
+          }
+          joinedDirectly = Boolean(res.data.joinedDirectly);
         }
       } else {
         const targetLocal = tfListings.find((x) => x.id === joinId);
         if (targetLocal) targetLocal.applicants = (targetLocal.applicants || 0) + 1;
       }
 
-      tfAppliedMap[joinId] = true;
-      try {
-        localStorage.setItem(TF_APPLIED_KEY, JSON.stringify(tfAppliedMap));
-      } catch (_) {}
+      if (!joinedDirectly) {
+        tfAppliedMap[joinId] = true;
+        try {
+          localStorage.setItem(TF_APPLIED_KEY, JSON.stringify(tfAppliedMap));
+        } catch (_) {}
+      }
       const target = tfListings.find((x) => x.id === joinId);
       saveTfListings();
       closeTfJoinModal();
       renderTeamForgeListings();
-      showToast(`Join request sent to ${target ? target.lead : "team lead"} ✓`);
+      renderTeamForgeInvites();
+      showToast(
+        joinedDirectly
+          ? `Joined ${target ? target.project : "team"}! Moved to Your Teams ✓`
+          : `Join request sent to ${target ? target.lead : "team lead"} ✓`
+      );
     });
   }
 
@@ -7317,7 +7713,7 @@
     }
 
     if (teamGrid) {
-      const topTeams = tfListings.filter((t) => !t.isMine).slice(0, 3);
+      const topTeams = tfListings.filter((t) => !t.isMine && !isTfJoined(t)).slice(0, 3);
       if (topTeams.length === 0) {
         teamGrid.innerHTML = `<div class="dt-card"><p class="dt-need">No open squads from other builders yet. Manage yours in TeamForge → Your Listings!</p></div>`;
       } else {
@@ -8411,7 +8807,7 @@
   function restorePersistedSubTabs() {
     try {
       const savedTfTab = sessionStorage.getItem(TF_TAB_KEY);
-      if (savedTfTab === "mine" || savedTfTab === "invites" || savedTfTab === "listings") {
+      if (savedTfTab === "mine" || savedTfTab === "invites" || savedTfTab === "listings" || savedTfTab === "teams") {
         switchTeamForgeTab(savedTfTab, false);
       }
       const savedOppTab = sessionStorage.getItem(OPP_TAB_KEY);

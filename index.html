@@ -2956,13 +2956,18 @@
                 </div>
               </div>
 
-              <!-- Three Primary Sections: Opportunity Listing, Your Listings & Team Invites -->
+              <!-- Four Primary Sections: Opportunity Listing, Your Teams, Your Listings & Team Invites -->
               <div class="tf-tabs-row">
                 <div class="opp-section-tabs" role="tablist" aria-label="TeamForge sections">
                   <button type="button" class="opp-tab-btn active" id="tf-tab-listings" role="tab" aria-selected="true">
                     <span>&#128101;</span>
                     <span>Opportunity Listing</span>
                     <span class="opp-tab-count" id="tf-count-listings">0 Open</span>
+                  </button>
+                  <button type="button" class="opp-tab-btn" id="tf-tab-teams" role="tab" aria-selected="false">
+                    <span>&#129309;</span>
+                    <span>Your Teams</span>
+                    <span class="opp-tab-count" id="tf-count-teams">0 Teams</span>
                   </button>
                   <button type="button" class="opp-tab-btn" id="tf-tab-mine" role="tab" aria-selected="false">
                     <span>&#128221;</span>
@@ -2998,7 +3003,26 @@
                 <div class="opp-grid" id="tf-listings-grid"></div>
               </div>
 
-              <!-- Section 2: Your Listings (Manage, Edit & Create Hackathon Teams Inside Your Listings) -->
+              <!-- Section 2: Your Teams (Joined & Leading Teams Overview: Members, Requirements & Dates) -->
+              <div id="tf-teams-panel" class="hidden">
+                <div class="opp-toolbar">
+                  <div class="opp-search-box">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <input type="search" id="tf-teams-search-input" placeholder="Search your teams by hackathon, project, member, or role..." />
+                  </div>
+                  <div class="opp-cat-pills" id="tf-teams-filter-pills">
+                    <button type="button" class="opp-cat-pill active" data-tf-team-filter="all">All Teams</button>
+                    <button type="button" class="opp-cat-pill" data-tf-team-filter="joined">Joined</button>
+                    <button type="button" class="opp-cat-pill" data-tf-team-filter="leading">Leading</button>
+                  </div>
+                  <span class="opp-result-label" id="tf-teams-label">0 Teams</span>
+                  <button type="button" class="btn-opp-sec" id="tf-teams-refresh-btn" style="flex:0 0 auto;padding:7px 13px;">&#8635; Refresh</button>
+                </div>
+
+                <div class="tf-teams-grid" id="tf-teams-grid"></div>
+              </div>
+
+              <!-- Section 3: Your Listings (Manage, Edit & Create Hackathon Teams Inside Your Listings) -->
               <div id="tf-mine-panel" class="hidden">
                 <div id="tf-mine-list-wrap">
                   <div class="opp-toolbar">
@@ -3098,7 +3122,7 @@
               </div>
               </div>
 
-              <!-- Section 3: Team Invites (Received & Sent Invitations) -->
+              <!-- Section 4: Team Invites (Received & Sent Invitations) -->
               <div id="tf-invites-panel" class="hidden">
                 <div class="tf-invites-block">
                   <div class="opp-toolbar">
