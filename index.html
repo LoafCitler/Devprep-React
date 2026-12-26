@@ -1655,9 +1655,9 @@
                         <option value="solved">Solved</option>
                         <option value="todo">Todo</option>
                       </select>
-                      <div class="lc-search-wrap">
+                      <div class="lc-search-wrap" role="search">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <input type="search" id="arena-search-filter" class="lc-search-input" placeholder="Search questions" />
+                        <input type="search" id="arena-search-filter" name="devprep-arena-search" role="searchbox" class="lc-search-input" placeholder="Search questions" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                       </div>
                     </div>
 
@@ -1705,9 +1705,9 @@
                   <!-- Cross-Platform Question Revision Tracker Panel -->
                   <div id="arena-tracker-panel" class="hidden">
                     <div class="opp-toolbar" style="margin-bottom:14px;">
-                      <div class="opp-search-box">
+                      <div class="opp-search-box" role="search">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <input type="search" id="tracker-search-input" placeholder="Search tracked questions, notes, or topics..." />
+                        <input type="search" id="tracker-search-input" name="devprep-tracker-search" role="searchbox" placeholder="Search tracked questions, notes, or topics..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                       </div>
                       <select id="tracker-platform-filter" class="lc-select" aria-label="Filter by platform">
                         <option value="all">All Platforms</option>
@@ -2063,9 +2063,9 @@
                   <button type="button" class="opp-cat-pill" data-contest-type="Biweekly">Biweekly</button>
                   <button type="button" class="opp-cat-pill" data-contest-type="Special">Special</button>
                 </div>
-                <div class="opp-search-box">
+                <div class="opp-search-box" role="search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                  <input type="search" id="contest-search-input" placeholder="Search LeetCode contests..." />
+                  <input type="search" id="contest-search-input" name="devprep-contest-search" role="searchbox" placeholder="Search LeetCode contests..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                 </div>
               </div>
 
@@ -2539,9 +2539,9 @@
               <!-- 2. COMPANY-WISE PREPARATION -->
               <div class="iv-subview hidden" id="iv-view-companies">
                 <div class="opp-toolbar" id="iv-company-toolbar">
-                  <div class="opp-search-box">
+                  <div class="opp-search-box" role="search">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    <input type="search" id="iv-company-search" placeholder="Search companies (Google, Amazon, TCS...)" />
+                    <input type="search" id="iv-company-search" name="devprep-interview-search" role="searchbox" placeholder="Search companies (Google, Amazon, TCS...)" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                   </div>
                   <span class="contest-unverified-pill">Unofficial Practice Simulations Only</span>
                 </div>
@@ -2871,9 +2871,9 @@
 
               <!-- Search + Dynamic Category Filters -->
               <div class="opp-toolbar">
-                <div class="opp-search-box">
+                <div class="opp-search-box" role="search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                  <input type="search" id="opp-search-input" placeholder="Search hackathons, companies, skills, or locations..." />
+                  <input type="search" id="opp-search-input" name="devprep-opportunities-search" role="searchbox" placeholder="Search hackathons, companies, skills, or locations..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                 </div>
                 <div class="opp-cat-pills" id="opp-cat-pills"></div>
                 <span class="opp-result-label" id="opp-result-label">Showing Hackathons</span>
@@ -2985,9 +2985,9 @@
               <!-- Section 1: Opportunity Listing (Hackathon Teams Looking for Members) -->
               <div id="tf-listings-panel">
                 <div class="opp-toolbar">
-                  <div class="opp-search-box">
+                  <div class="opp-search-box" role="search">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    <input type="search" id="tf-search-input" placeholder="Search hackathon, team name, or needed role (e.g. React, ML)..." />
+                    <input type="search" id="tf-search-input" name="devprep-teamforge-search" role="searchbox" placeholder="Search hackathon, team name, or needed role (e.g. React, ML)..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                   </div>
                   <div class="opp-cat-pills" id="tf-role-pills">
                     <button type="button" class="opp-cat-pill active" data-tf-role="all">All Roles</button>
@@ -3006,9 +3006,9 @@
               <!-- Section 2: Your Teams (Joined & Leading Teams Overview: Members, Requirements & Dates) -->
               <div id="tf-teams-panel" class="hidden">
                 <div class="opp-toolbar">
-                  <div class="opp-search-box">
+                  <div class="opp-search-box" role="search">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    <input type="search" id="tf-teams-search-input" placeholder="Search your teams by hackathon, project, member, or role..." />
+                    <input type="search" id="tf-teams-search-input" name="devprep-yourteams-search" role="searchbox" placeholder="Search your teams by hackathon, project, member, or role..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" readonly />
                   </div>
                   <div class="opp-cat-pills" id="tf-teams-filter-pills">
                     <button type="button" class="opp-cat-pill active" data-tf-team-filter="all">All Teams</button>

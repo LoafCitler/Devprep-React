@@ -420,13 +420,10 @@
 
     document.body.classList.toggle("in-dashboard", isDash);
 
-    // Guard against browser password-manager autofill leaking login email into the search bar
-    const searchEl = document.getElementById("dash-search-input");
-    if (isDash && searchEl && state.user?.email) {
-      const sv = searchEl.value.trim().toLowerCase();
-      if (sv && sv === state.user.email.trim().toLowerCase()) {
-        searchEl.value = "";
-      }
+    // Guard against browser password-manager autofill leaking login email into any search bar
+    if (isDash) {
+      clearAutofilledSearchInputs();
+      setTimeout(clearAutofilledSearchInputs, 250);
     }
 
     navButtons.forEach((btn) => {
@@ -1294,20 +1291,43 @@
     }
   }
 
-  if (dashSearchInput) {
-    const unlockSearchInput = () => {
-      if (dashSearchInput.hasAttribute("readonly")) {
-        dashSearchInput.removeAttribute("readonly");
+  function clearAutofilledSearchInputs() {
+    const email = (state.user?.email || "").trim().toLowerCase();
+    if (!email) return;
+    document.querySelectorAll('input[type="search"]').forEach((el) => {
+      if (el.value && el.value.trim().toLowerCase() === email) {
+        el.value = "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
       }
-    };
-    dashSearchInput.addEventListener("pointerdown", unlockSearchInput);
-    dashSearchInput.addEventListener("touchstart", unlockSearchInput, { passive: true });
+    });
+  }
+
+  function initSearchAutofillGuards() {
+    document.querySelectorAll('input[type="search"]').forEach((el) => {
+      if (el.dataset.autofillGuarded === "1") return;
+      el.dataset.autofillGuarded = "1";
+      const unlock = () => {
+        if (el.hasAttribute("readonly")) el.removeAttribute("readonly");
+      };
+      el.addEventListener("pointerdown", unlock);
+      el.addEventListener("touchstart", unlock, { passive: true });
+      el.addEventListener("focus", () => {
+        unlock();
+        const email = (state.user?.email || "").trim().toLowerCase();
+        if (email && el.value.trim().toLowerCase() === email) {
+          el.value = "";
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      el.addEventListener("blur", () => {
+        if (!el.value) el.setAttribute("readonly", "");
+      });
+    });
+  }
+
+  if (dashSearchInput) {
     dashSearchInput.addEventListener("input", (e) => renderDashSearchResults(e.target.value));
     dashSearchInput.addEventListener("focus", (e) => {
-      unlockSearchInput();
-      if (state.user?.email && e.target.value.trim().toLowerCase() === state.user.email.trim().toLowerCase()) {
-        e.target.value = "";
-      }
       if (e.target.value.trim()) renderDashSearchResults(e.target.value);
     });
     dashSearchInput.addEventListener("keydown", (e) => {
@@ -6174,6 +6194,7 @@
     if (isInv) {
       renderTeamForgeInvites();
     }
+    clearAutofilledSearchInputs();
     try {
       if (!showFormInsideMine) sessionStorage.setItem(TF_TAB_KEY, tabKey);
     } catch (_) {}
@@ -8756,6 +8777,8 @@
     renderSavedPanel();
     syncSettingsPanel();
     renderDashboardHome();
+    clearAutofilledSearchInputs();
+    setTimeout(clearAutofilledSearchInputs, 250);
     if (tfOptinTipModal && !appSettings.teamforgeRecommendTipSeen && !appSettings.teamforgeRecommendOptIn) {
       setTimeout(() => {
         if (state.user && !appSettings.teamforgeRecommendTipSeen && !appSettings.teamforgeRecommendOptIn) {
@@ -9071,6 +9094,7 @@
 
   // Initialize UI
   initCustomSelects();
+  initSearchAutofillGuards();
   applySettingsToWorkspace();
   syncProfileHeader();
   syncAccessUI();
