@@ -30,11 +30,6 @@
       .replace(/"/g, "&quot;");
   }
 
-  function headersWithKey() {
-    const k = ivState.ctx?.getGeminiKey?.() || "";
-    return k ? { "x-gemini-key": k } : {};
-  }
-
   function switchIvTab(tabName) {
     ivState.activeTab = tabName;
     document.querySelectorAll("[data-iv-tab]").forEach((btn) => {
@@ -780,7 +775,6 @@
 
       const res = await ivState.ctx.apiRequest("/api/interview/sessions", {
         method: "POST",
-        headers: headersWithKey(),
         body: {
           jobRole: el("iv-cfg-role")?.value,
           interviewType: el("iv-cfg-type")?.value,
@@ -982,7 +976,6 @@
 
       const res = await ivState.ctx.apiRequest(`/api/interview/sessions/${encodeURIComponent(p.session.id)}/answer`, {
         method: "POST",
-        headers: headersWithKey(),
         body: {
           questionId: activeItem.question.id,
           answerText,

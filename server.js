@@ -1709,7 +1709,7 @@ async function handleRequest(req, res) {
         sendJson(res, 200, {
           ok: false,
           fallback: true,
-          error: "GEMINI_API_KEY not configured in .env or Settings",
+          error: "GEMINI_API_KEY not configured in .env",
         });
         return;
       }

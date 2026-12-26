@@ -480,7 +480,6 @@ const DEFAULT_PLATFORMS = [];
 const DEFAULT_SETTINGS = {
   defaultLang: "javascript",
   fontSize: "13.5px",
-  geminiApiKey: "",
   alertHack: true,
   alertTeam: true,
   publicProfile: true,

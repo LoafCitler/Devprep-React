@@ -1807,14 +1807,6 @@
     }
   }
 
-  function getSavedGeminiKey() {
-    try {
-      const s = JSON.parse(localStorage.getItem("devprep_settings_v1") || "null");
-      if (s && s.geminiApiKey && s.geminiApiKey.trim()) return s.geminiApiKey.trim();
-    } catch (_) {}
-    return "";
-  }
-
   const activeChatJobs = {};
 
   function beginChatJob(key, sendBtn, stopBtn, onAbort) {
@@ -1853,8 +1845,6 @@
   async function callDevPrepAI({ chatInput, section, context = {}, signal }) {
     try {
       const headers = { "Content-Type": "application/json" };
-      const localKey = getSavedGeminiKey();
-      if (localKey) headers["x-gemini-key"] = localKey;
 
       const res = await fetch("/api/devprep-ai", {
         method: "POST",
@@ -5324,9 +5314,9 @@
     // Honest fallback when GEMINI_API_KEY is not configured
     const msg = actionName === "Explain Compilation Errors"
       ? (errCtx
-          ? `Compiler/Runtime Error detected:\n${errCtx}\n\nCheck syntax, missing semicolons, mismatched types, or undeclared variables near the reported line.\n\n(Add your Gemini API Key in Settings for full AI line-by-line debugging.)`
+          ? `Compiler/Runtime Error detected:\n${errCtx}\n\nCheck syntax, missing semicolons, mismatched types, or undeclared variables near the reported line.\n\n(Configure GEMINI_API_KEY on the backend for full AI line-by-line debugging.)`
           : "No compilation or runtime error is currently in the Output console. Run your code first, or paste an error message here!")
-      : `AI Assistant is ready (Action: ${actionName || "Code Query"} on ${pgState.language.toUpperCase()}).\nConfigure GEMINI_API_KEY in Settings -> Google Gemini API Key (or backend .env) for live step-by-step AI explanations, complexity analysis, and custom test case generation.`;
+      : `AI Assistant is ready (Action: ${actionName || "Code Query"} on ${pgState.language.toUpperCase()}).\nConfigure GEMINI_API_KEY on the backend for live step-by-step AI explanations, complexity analysis, and custom test case generation.`;
     appendPgAiBubble("agent", msg);
   }
 
@@ -5576,7 +5566,6 @@
       apiRequest,
       showToast,
       getAuthToken: () => authToken,
-      getGeminiKey: () => (typeof appSettings !== "undefined" ? appSettings?.geminiApiKey || "" : ""),
       loadMonaco: loadMonacoViaCdn,
     });
   }
@@ -7444,7 +7433,6 @@
     return {
       defaultLang: "javascript",
       fontSize: "13.5px",
-      geminiApiKey: "",
       alertHack: true,
       alertTeam: true,
       publicProfile: true,
@@ -7876,9 +7864,6 @@
   const setAlertHack = document.getElementById("set-alert-hack");
   const setAlertTeam = document.getElementById("set-alert-team");
   const setPublicProfile = document.getElementById("set-public-profile");
-  const setGeminiKey = document.getElementById("set-gemini-key");
-  const setAiTestBtn = document.getElementById("set-ai-test-btn");
-  const setAiStatus = document.getElementById("set-ai-status");
   const setResetBtn = document.getElementById("set-reset-btn");
   const setSaveBtn = document.getElementById("set-save-btn");
 
@@ -7928,7 +7913,6 @@
 
   const setTfRecOptIn = document.getElementById("set-tf-rec-optin");
   const setTfShowEmail = document.getElementById("set-tf-show-email");
-  const setTfPrefRoles = document.getElementById("set-tf-pref-roles");
   const profRecStatusPill = document.getElementById("prof-rec-status-pill");
   const profTfRecOptIn = document.getElementById("prof-tf-rec-optin");
   const profTfShowEmail = document.getElementById("prof-tf-show-email");
@@ -7938,41 +7922,16 @@
     if (setDarkToggle) setDarkToggle.checked = document.body.classList.contains("dark-mode");
     if (setDefaultLang) setDefaultLang.value = appSettings.defaultLang || "javascript";
     if (setFontSize) setFontSize.value = appSettings.fontSize || "13.5px";
-    if (setGeminiKey) setGeminiKey.value = appSettings.geminiApiKey || "";
     if (setAlertHack) setAlertHack.checked = appSettings.alertHack !== false;
     if (setAlertTeam) setAlertTeam.checked = appSettings.alertTeam !== false;
     if (setPublicProfile) setPublicProfile.checked = appSettings.publicProfile !== false;
     if (setTfRecOptIn) setTfRecOptIn.checked = Boolean(appSettings.teamforgeRecommendOptIn);
     if (setTfShowEmail) setTfShowEmail.checked = Boolean(appSettings.teamforgeShowEmailOnRecommend);
-    if (setTfPrefRoles) setTfPrefRoles.value = appSettings.teamforgePreferredRoles || "";
   }
 
   if (setDarkToggle) {
     setDarkToggle.addEventListener("change", (e) => {
       applyDarkMode(Boolean(e.target.checked));
-    });
-  }
-
-  if (setAiTestBtn) {
-    setAiTestBtn.addEventListener("click", async () => {
-      appSettings.geminiApiKey = setGeminiKey?.value.trim() || "";
-      try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
-      } catch (_) {}
-      if (authToken) {
-        apiRequest("/api/settings", { method: "PUT", body: appSettings });
-      }
-      if (setAiStatus) setAiStatus.textContent = "Testing Gemini AI connection...";
-      const res = await callDevPrepAI({ chatInput: "Say hi to DevPrep student in 1 short sentence.", section: "mentor" });
-      if (res.ok) {
-        if (setAiStatus) setAiStatus.textContent = "Connected ✓ Live Gemini AI is active!";
-        showToast("Gemini AI connected successfully ✓");
-      } else {
-        if (setAiStatus) {
-          setAiStatus.textContent = `Not connected (${res.error || "Check API key or server"}). Using built-in AI fallback.`;
-        }
-        showToast("Gemini AI check failed — verify API key.");
-      }
     });
   }
 
@@ -7983,13 +7942,11 @@
         darkMode: document.body.classList.contains("dark-mode"),
         defaultLang: setDefaultLang?.value || "javascript",
         fontSize: setFontSize?.value || "13.5px",
-        geminiApiKey: setGeminiKey?.value.trim() || "",
         alertHack: Boolean(setAlertHack?.checked),
         alertTeam: Boolean(setAlertTeam?.checked),
         publicProfile: Boolean(setPublicProfile?.checked),
         teamforgeRecommendOptIn: Boolean(setTfRecOptIn?.checked),
         teamforgeShowEmailOnRecommend: Boolean(setTfShowEmail?.checked),
-        teamforgePreferredRoles: setTfPrefRoles?.value.trim() || "",
       };
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
